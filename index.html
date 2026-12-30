@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#05070c" />
+    <meta
+      name="description"
+      content="Machline — a seamless open-world jet flight simulator. Fly continuously from alpine peaks and a megacity to rainforest, glacier ice, arctic islands, red-rock canyons, dunes and a desert coast under a real moon and sunset skies."
+    />
+    <title>Machline — Open-World Jet Flight Simulator</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070c16'/%3E%3Cpath d='M4 20l24-10-9 9 3 8-6-5-8 4 2-5z' fill='%235fe1ff'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas id="gl" aria-label="Machline flight viewport"></canvas>
+    <div id="speedlines" aria-hidden="true"></div>
+    <div id="flash" aria-hidden="true"></div>
+    <div id="vignette" aria-hidden="true"></div>
+
+    <!-- Text HUD: region + flight data -->
+    <div id="hud" aria-hidden="true">
+      <div id="hud-top">
+        <div class="chip region" id="chip-region">
+          <span class="ilabel">REGION</span>
+          <b id="h-region">Eroded Alpine Peaks</b>
+          <span class="region-sub" id="h-region-sub">snow · rock · scree · pine</span>
+        </div>
+        <div class="chip" id="chip-mode">
+          <span class="ilabel">FLIGHT MODE · LOCAL TIME</span>
+          <b id="h-mode">AUTO-CRUISE</b>
+          <span class="mode-sub" id="h-time">08:40</span>
+        </div>
+      </div>
+
+      <div id="hud-bottom">
+        <div class="inst">
+          <span class="ilabel">MACH</span>
+          <b id="h-mach">0.00</b>
+        </div>
+        <div class="inst">
+          <span class="ilabel">ALT AGL</span>
+          <b id="h-alt">0<small>m</small></b>
+        </div>
+        <div class="inst">
+          <span class="ilabel">G-LOAD</span>
+          <b id="h-g">1.0<small>g</small></b>
+        </div>
+        <div class="inst">
+          <span class="ilabel">SPEED</span>
+          <b id="h-speed">0<small>km/h</small></b>
+        </div>
+        <div class="inst wide">
+          <span class="ilabel">THROTTLE</span>
+          <div class="thr"><i id="h-thr"></i><i id="h-ab"></i></div>
+        </div>
+      </div>
+
+      <div id="hud-flags">
+        <span class="flag" id="f-ab">AFTERBURNER</span>
+        <span class="flag" id="f-vapor">VAPOR CONE</span>
+        <span class="flag" id="f-brake">AIRBRAKE</span>
+        <span class="flag" id="f-gear">GEAR UP</span>
+        <span class="flag" id="f-stall">STALL</span>
+        <span class="flag" id="f-boom">MACH 1</span>
+        <span class="flag" id="f-space">SPACE</span>
+      </div>
+
+      <div id="hud-weapons">
+        <div class="wpn gun">
+          <span class="ilabel">CANNONS</span>
+          <div class="wbar"><i id="h-gun"></i></div>
+        </div>
+        <div class="wpn">
+          <span class="ilabel">BOMBS</span>
+          <b id="h-bombs">10</b>
+        </div>
+        <div class="wpn">
+          <span class="ilabel">KILLS</span>
+          <b id="h-kills">0</b>
+        </div>
+        <div class="wpn wide">
+          <span class="ilabel">CASH</span>
+          <b id="h-cash">$40,000</b>
+        </div>
+        <div class="wpn wide">
+          <span class="ilabel">AIRFRAME</span>
+          <b id="h-plane">F-39 Kestrel</b>
+        </div>
+      </div>
+
+      <div id="hud-help">
+        <b>MOUSE</b> aim where you fly · <kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>A</kbd><kbd>D</kbd> roll · <kbd>Q</kbd><kbd>E</kbd> yaw · <kbd>W</kbd><kbd>S</kbd> throttle · <kbd>V</kbd> mouse aim ·
+        <kbd>K</kbd> gear · <kbd>Shift</kbd> afterburner · <kbd>Ctrl</kbd> airbrake · <kbd>Space</kbd> cannons · <kbd>B</kbd> bombs · <kbd>T</kbd> hangar · <kbd>Esc</kbd> menu · <kbd>H</kbd> zen · <kbd>R</kbd> reset · <kbd>M</kbd> sound ·
+        heli: <kbd>E</kbd>/<kbd>Q</kbd> up/down · <kbd>W</kbd>/<kbd>S</kbd> forward/back
+      </div>
+    </div>
+
+    <!-- Black fade used by hangar fly-to (short transition between airports) -->
+    <div id="jump-fade" aria-hidden="true"></div>
+
+    <!-- Toast messages (shown in zen mode too) -->
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <!-- Crash cinematic: letterbox bars + impact caption (shown in zen mode too) -->
+    <div id="letterbox" aria-hidden="true">
+      <i class="lb top"></i>
+      <i class="lb bot"></i>
+      <div id="cine-caption">IMPACT</div>
+    </div>
+
+    <!-- Canvas HUD: pitch ladder, heading tape, Mach meter, radar altimeter -->
+    <canvas id="hud-canvas" aria-hidden="true"></canvas>
+
+    <div id="boom-text" aria-hidden="true">SONIC BOOM</div>
+    <div id="zen-hint" aria-hidden="true">HUD hidden · press <kbd>H</kbd> to bring it back</div>
+
+    <div id="start" role="dialog" aria-label="Start flight">
+      <div class="lobby">
+        <div class="start-card">
+          <div class="kicker">QUATERNION 6-DOF · SEAMLESS STREAMED WORLD</div>
+          <h1>Mach<span>line</span></h1>
+          <p class="lede">
+            One continuous world, no loading screens: eroded alpine peaks, a megacity, volcanic calderas, a desert coast, rainforest,
+            glacier ice sheets, frozen arctic islands, red-rock canyons and dunes. Press <kbd>W</kbd> to add power, aim with the mouse or
+            <kbd>↑</kbd>, and keep climbing — past 80 km the sky fades to black and you are in space.
+          </p>
+          <ul class="start-points">
+            <li><i></i><b>Jet:</b> mouse aim or <kbd>↑</kbd><kbd>↓</kbd> pitch · <kbd>A</kbd><kbd>D</kbd> roll · <kbd>Q</kbd><kbd>E</kbd> yaw · <kbd>W</kbd><kbd>S</kbd> throttle · <kbd>K</kbd> gear · <kbd>Shift</kbd> afterburner · <kbd>Space</kbd> cannons.</li>
+            <li><i></i><b>Helicopter:</b> <kbd>E</kbd> up · <kbd>Q</kbd> down · <kbd>W</kbd> forward · <kbd>S</kbd> backward · <kbd>A</kbd><kbd>D</kbd> bank · <kbd>←</kbd><kbd>→</kbd> turn · the mouse still steers toward your cursor.</li>
+            <li><i></i><b>Shop &amp; inventory</b> sit right here: pick an airframe, fit upgrades, stock consumables and equip from <b>Inventory</b> before you fly. In the air <kbd>Esc</kbd> brings this lobby back; <kbd>T</kbd> opens the same hangar over the cockpit.</li>
+          </ul>
+          <div class="start-actions">
+            <button id="btn-fly" class="btn primary" type="button">PLAY · TAKE OFF <span>→</span></button>
+            <button id="btn-continue" class="btn primary" type="button">CONTINUE <span>→</span></button>
+            <button id="btn-sound-start" class="btn ghost on" type="button">SOUND ON</button>
+          </div>
+          <p id="music-now" class="music-now" aria-label="Now playing">
+            <span class="music-dot" aria-hidden="true"></span>
+            <b id="music-title">CHILL RADIO · 100 TRACKS</b>
+            <span id="music-meta">click anywhere to start</span>
+            <em><kbd>N</kbd> <kbd>P</kbd></em>
+          </p>
+          <p class="start-note">
+            <b>MOUSE</b> aim · <kbd>V</kbd> mouse aim · <kbd>Ctrl</kbd> airbrake · <kbd>B</kbd> bombs · <kbd>T</kbd> hangar · <kbd>Esc</kbd> menu ·
+            <kbd>H</kbd> zen mode · <kbd>R</kbd> reset · <kbd>M</kbd> sound · <kbd>N</kbd><kbd>P</kbd> radio track
+          </p>
+        </div>
+        <section id="menu-shop" class="menu-shop" aria-label="Hangar, shop and inventory">
+          <header class="menu-shop-head">
+            <div>
+              <div class="kicker">HANGAR · SHOP · INVENTORY</div>
+              <h2>Your aircraft &amp; gear</h2>
+            </div>
+            <div class="menu-shop-wallet">
+              <span class="ilabel">BANK</span>
+              <b id="menu-shop-cash">$40,000</b>
+            </div>
+          </header>
+          <div id="menu-shop-body"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Hangar overlay: airframes, upgrades, consumables, inventory, airports and save tools are rendered by src/ui/shop.ts -->
+    <div id="hangar" class="hangar" aria-hidden="true" role="dialog" aria-label="Hangar">
+      <div class="hangar-card">
+        <header class="hangar-head">
+          <div class="hangar-title">
+            <div class="kicker">HANGAR · AIRFRAMES · UPGRADES · AIRPORTS</div>
+            <h2>Pick your aircraft</h2>
+          </div>
+          <div class="hangar-wallet">
+            <span class="ilabel">CASH</span>
+            <b id="hangar-cash">$40,000</b>
+          </div>
+          <button id="hangar-close" class="btn ghost" type="button" data-act="close">CLOSE <kbd>T</kbd></button>
+        </header>
+        <div id="hangar-body"></div>
+        <input id="hangar-file" type="file" accept=".json,application/json" hidden />
+        <footer class="hangar-foot">
+          Cash: +$4,000 per patrol jet shot down · +$12,000 for landing at a new airport. Consumables last one sortie. Flight is paused while the hangar is open.
+        </footer>
+      </div>
+    </div>
+
+    <div id="fatal" hidden>
+      <div class="fatal-card">
+        <div class="kicker">FLIGHT COMPUTER FAULT</div>
+        <h2 id="fatal-title">WebGL 2 is unavailable.</h2>
+        <p id="fatal-msg">Machline needs a browser with WebGL 2 and hardware acceleration enabled.</p>
+        <button id="fatal-reload" class="btn primary" type="button">Reload</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,64 @@
+# Build Machline and publish the static game to GitHub Pages.
+# Works two ways:
+#   • the repo root contains machline-github.zip → it is unpacked to src-tree/ and built from there
+#   • the repo root contains the extracted project (app/, public/, …) → built directly
+# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate project
+        run: |
+          rm -rf src-tree
+          ZIP=$(ls *.zip 2>/dev/null | head -n1)
+          if [ -n "$ZIP" ]; then
+            echo "Found archive $ZIP — unpacking"
+            mkdir src-tree
+            unzip -q "$ZIP" -d src-tree
+            echo "PROJECT_DIR=src-tree" >> "$GITHUB_ENV"
+          else
+            echo "No archive — building from the repository directly"
+            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ${{ env.PROJECT_DIR }}/app/package-lock.json
+      - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}/app
+        run: npm ci --no-audit --no-fund
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}/app
+        run: npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ env.PROJECT_DIR }}/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
